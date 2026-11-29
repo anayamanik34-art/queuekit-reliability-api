@@ -5,3 +5,7 @@ __pycache__/
 data/
 build/
 dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/

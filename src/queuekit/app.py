@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from queuekit.store import (
     Conflict,
@@ -41,16 +42,25 @@ def response(handler: BaseHTTPRequestHandler, status: int, body: dict[str, Any])
     handler.wfile.write(encoded)
 
 
-def read_json(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
+def read_json(handler: BaseHTTPRequestHandler, strict: bool = True) -> dict[str, Any]:
+    """Read and parse the request body; with strict=False the body is drained and ignored."""
     raw_length = handler.headers.get("Content-Length", "0")
     try:
         length = int(raw_length)
     except ValueError as exc:
+        handler.close_connection = True
         raise ValueError("Content-Length must be an integer") from exc
     if length < 0 or length > MAX_BODY_BYTES:
+        # The body is not read, so the connection cannot be reused safely.
+        handler.close_connection = True
         raise ValueError("Request body must be no larger than 1 MiB")
+    if length == 0:
+        return {}
+    raw = handler.rfile.read(length)
+    if not strict:
+        return {}
     try:
-        data = json.loads(handler.rfile.read(length), parse_constant=reject_nonstandard_constant)
+        data = json.loads(raw, parse_constant=reject_nonstandard_constant)
     except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
         raise ValueError("Request body must contain valid UTF-8 JSON") from exc
     if not isinstance(data, dict):
@@ -66,7 +76,7 @@ def required_string(data: dict[str, Any], key: str, maximum: int) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "QueueKit/0.1"
+    server_version = "QueueKit/0.2"
 
     def log_message(self, format: str, *args: Any) -> None:
         LOG.info("%s - %s", self.address_string(), format % args)
@@ -117,7 +127,9 @@ class Handler(BaseHTTPRequestHandler):
                 payload = data.get("payload")
                 if not isinstance(payload, dict):
                     raise ValueError("payload must be a JSON object")
-                key = required_string({"key": self.headers.get("Idempotency-Key", "")}, "key", 128)
+                key = required_string(
+                    {"Idempotency-Key header": self.headers.get("Idempotency-Key", "")}, "Idempotency-Key header", 128
+                )
                 attempts = data.get("max_attempts", 3)
                 if isinstance(attempts, bool) or not isinstance(attempts, int) or not 1 <= attempts <= 10:
                     raise ValueError("max_attempts must be an integer from 1 to 10")
@@ -127,6 +139,9 @@ class Handler(BaseHTTPRequestHandler):
 
             match = JOB_ID.fullmatch(parsed.path)
             if not match or match.group(2) is None:
+                # Consume the body first: replying with unread bytes in the socket makes some
+                # TCP stacks reset the connection, so the client never sees the 404.
+                read_json(self, strict=False)
                 response(self, 404, {"error": "Not found"})
                 return
             job_id, action = match.groups()
@@ -156,14 +171,17 @@ class Handler(BaseHTTPRequestHandler):
             response(self, 500, {"error": "Internal server error"})
 
 
+def build_server(host: str, port: int) -> ThreadingHTTPServer:
+    """Create a ready-to-serve server; port 0 picks a free port (used by tests)."""
+    initialize()
+    return ThreadingHTTPServer((host, port), Handler)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    initialize()
-    import os
-
     host = os.environ.get("QUEUEKIT_HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8000"))
-    server = ThreadingHTTPServer((host, port), Handler)
+    server = build_server(host, port)
     LOG.info("QueueKit listening on port %s", server.server_port)
     try:
         server.serve_forever(poll_interval=0.5)

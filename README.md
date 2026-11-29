@@ -39,12 +39,32 @@ curl -X POST http://localhost:8000/jobs/JOB_ID/fail -H 'Content-Type: applicatio
 
 `GET /jobs`, `GET /jobs/{id}`, and `GET /health` are also available. List filtering accepts `status` and a `limit` from 1 to 100. Job bodies are capped at 1 MiB. Retryable failures use exponential delay, capped at five minutes; attempts stop at the job's configured maximum (1–10).
 
+## Worker leases (crash recovery)
+
+A claim gives the worker a lease (`lease_expires_at`, default 300 seconds, set with `QUEUEKIT_LEASE_SECONDS`). If a worker crashes and never reports back, the next claim request recovers the abandoned job: it returns to `queued` while attempts remain, or becomes `failed` with `last_error = "lease expired and no attempts remain"`. Databases created by v0.1 are migrated automatically on start.
+
 ## Operational choices
 
-- SQLite runs in WAL mode with a busy timeout. Each request gets its own connection; worker claims are serialized in a short `BEGIN IMMEDIATE` transaction so only one claimant wins.
+- SQLite runs in WAL mode with a busy timeout. Each request gets its own connection; worker claims are serialized in a short `BEGIN IMMEDIATE` transaction so only one claimant wins (verified by a concurrent-claim test).
+- `GET /health` returns `503` when the database is unreachable, so orchestrators can restart or drain the instance.
 - SQL values are passed as parameters. Responses omit idempotency keys and return stable JSON error shapes.
 - The container runs as a non-root user, keeps state in a mounted volume, and uses a read-only root filesystem.
 - No external HTTP service or background worker is launched automatically. A separate worker can poll `GET /jobs?status=queued`, claim work, and call the completion/failure endpoint.
+
+## Testing
+
+```bash
+python -m pip install -e ".[dev]"
+ruff check .
+pytest --cov=queuekit     # 59 tests: state machine, HTTP API, leases, migration, concurrency
+```
+
+Tests use an isolated SQLite file per test, a fake clock for backoff and lease timing, and a real server bound to a free port. CI runs them on Python 3.11–3.13, then builds the Docker image and smoke-tests it.
+
+## Changelog
+
+- **0.2.0**: worker leases with automatic recovery of abandoned jobs, v0.1 schema migration, `503` health response on database failure, `max_attempts` included in the idempotency check, clearer missing-header error, empty-body claims accepted, request bodies drained before 404 replies (fixes connection resets seen by clients), a 59-test pytest suite and container smoke test in CI.
+- **0.1.0**: initial API, idempotent submission, atomic claims and bounded retries.
 
 ## Scope
 
