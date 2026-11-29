@@ -1,0 +1,18 @@
+services:
+  queuekit:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      PORT: "8000"
+      QUEUEKIT_HOST: "0.0.0.0"
+      QUEUEKIT_DB_PATH: /data/queuekit.sqlite3
+    volumes:
+      - queuekit-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    restart: unless-stopped
+
+volumes:
+  queuekit-data:

@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "queuekit"
+version = "0.1.0"
+description = "A small, persistent job queue API built with Python's standard library."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+keywords = ["queue", "sqlite", "http-api", "retries"]
+
+[project.scripts]
+queuekit = "queuekit.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
