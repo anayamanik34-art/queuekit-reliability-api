@@ -142,3 +142,19 @@ def test_lenient_read_drains_and_ignores_body() -> None:
     handler = StubHandler("9", b"not json!")
     assert read_json(handler, strict=False) == {}
     assert handler.rfile.read() == b""
+
+
+def test_claim_next_endpoint_returns_oldest_ready_job(api) -> None:
+    first = api.create("first")[1]["job"]
+    second = api.create("second")[1]["job"]
+
+    status, body = api.request("POST", "/jobs/claim", raw=b"")
+
+    assert status == 200
+    assert body["job"]["id"] == first["id"]
+    assert body["job"]["status"] == "running"
+    assert api.request("POST", "/jobs/claim", {})[1]["job"]["id"] == second["id"]
+
+
+def test_claim_next_endpoint_returns_null_when_queue_is_idle(api) -> None:
+    assert api.request("POST", "/jobs/claim", {}) == (200, {"job": None})
