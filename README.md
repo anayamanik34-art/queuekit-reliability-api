@@ -73,3 +73,11 @@ This is a portfolio reference service, not a distributed production queue. The A
 ## License
 
 MIT. See [`LICENSE`](LICENSE).
+
+## Screenshots and examples
+
+QueueKit is an HTTP API with no graphical interface. The API examples above show job creation, claiming, completion, and failure; the test suite documents state transitions and recovery behavior.
+
+## Business value
+
+Explicit job states, idempotent submissions, bounded retries, and lease recovery illustrate practical safeguards for background work where duplicate or abandoned jobs can create operational confusion.
