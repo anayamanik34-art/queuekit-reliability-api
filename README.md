@@ -1,5 +1,11 @@
 # QueueKit
 
+[![CI](https://github.com/anayamanik34-art/queuekit-reliability-api/actions/workflows/quality.yml/badge.svg)](https://github.com/anayamanik34-art/queuekit-reliability-api/actions/workflows/quality.yml)
+
+## Architecture
+
+See [the architecture and failure-flow notes](docs/architecture.md) for the service boundary, persistence model, worker lease lifecycle, and operational trade-offs.
+
 **A compact, persistent job-queue API with explicit state transitions.** It uses only Python's standard library: `ThreadingHTTPServer` for HTTP and SQLite for durable local state. The project demonstrates API boundaries, idempotent submission, safe SQL parameters, atomic worker claims, retry limits, and predictable failure responses in a small runnable service.
 
 ## Start locally
