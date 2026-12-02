@@ -12,6 +12,29 @@ QueueKit does not launch worker processes or execute payloads. A worker is an ex
 
 ## Request and state flow
 
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Client
+    participant API
+    participant SQLite
+    participant Worker
+    Client->>API: POST /jobs + Idempotency-Key
+    API->>SQLite: Validate and insert in transaction
+    SQLite-->>API: New job or existing matching job
+    API-->>Client: 201 created or 200 replay
+    Worker->>API: Claim queued job
+    API->>SQLite: Atomic queued-to-running lease
+    SQLite-->>Worker: Job and lease expiry
+    Worker->>API: Complete or report failure
+    API->>SQLite: Persist result or bounded retry
+    Note over API,SQLite: Expired leases are recovered on a later claim
+```
+
+The diagram shows the normal request path; an idempotency-key reuse with a different body returns a conflict.
+
+## Request and state flow
+
 1. A client submits a job with an Idempotency-Key.
 2. The API validates the JSON body and key, then stores the job and key in SQLite.
 3. Repeating the same key and body returns the original job. Reusing a key with a different body returns a conflict.
