@@ -35,7 +35,16 @@ curl -i -X POST http://localhost:8000/jobs \
 
 The first request returns `201 Created`; repeating the same key and body returns the original job. Reusing a key with a different body returns `409 Conflict`.
 
-Workers claim a ready job, then complete or fail it:
+Workers can atomically claim the oldest ready job with one request. It returns `{"job": null}` when the queue has no ready work:
+
+```bash
+curl -i -X POST http://localhost:8000/jobs/claim \\
+  -H 'Content-Type: application/json' -d '{}'
+```
+
+This avoids listing queued jobs and then racing to claim each one. The claim, attempt increment, and lease assignment happen in one SQLite write transaction.
+
+A worker that already knows a job ID can still claim it directly. After either claim path, complete or fail the job:
 
 ```bash
 curl -X POST http://localhost:8000/jobs/JOB_ID/claim -H 'Content-Type: application/json' -d '{}'
@@ -55,7 +64,7 @@ A claim gives the worker a lease (`lease_expires_at`, default 300 seconds, set w
 - `GET /health` returns `503` when the database is unreachable, so orchestrators can restart or drain the instance.
 - SQL values are passed as parameters. Responses omit idempotency keys and return stable JSON error shapes.
 - The container runs as a non-root user, keeps state in a mounted volume, and uses a read-only root filesystem.
-- No external HTTP service or background worker is launched automatically. A separate worker can poll `GET /jobs?status=queued`, claim work, and call the completion/failure endpoint.
+- No external HTTP service or background worker is launched automatically. A separate worker can call `POST /jobs/claim` to atomically reserve available work, then call the completion/failure endpoint.
 
 ## Testing
 
