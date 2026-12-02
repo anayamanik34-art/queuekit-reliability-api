@@ -81,3 +81,7 @@ QueueKit is an HTTP API with no graphical interface. The API examples above show
 ## Business value
 
 Explicit job states, idempotent submissions, bounded retries, and lease recovery illustrate practical safeguards for background work where duplicate or abandoned jobs can create operational confusion.
+
+## Tech stack
+
+Python 3.11+ standard library · ThreadingHTTPServer · SQLite · Docker Compose (optional).
