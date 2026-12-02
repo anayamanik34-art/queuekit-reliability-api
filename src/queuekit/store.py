@@ -209,7 +209,7 @@ def claim_next_job() -> dict[str, Any] | None:
         candidate = connection.execute(
             """SELECT id FROM jobs
                WHERE status = 'queued' AND available_at <= ?
-               ORDER BY available_at ASC, created_at ASC, id ASC
+               ORDER BY available_at ASC, created_at ASC, rowid ASC
                LIMIT 1""",
             (now,),
         ).fetchone()
