@@ -14,6 +14,7 @@ from queuekit.store import (
     Conflict,
     NotFound,
     claim_job,
+    claim_next_job,
     complete_job,
     create_job,
     database_ready,
@@ -135,6 +136,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("max_attempts must be an integer from 1 to 10")
                 job, created = create_job(kind, payload, key, attempts)
                 response(self, 201 if created else 200, {"job": job, "created": created})
+                return
+
+            if parsed.path == "/jobs/claim":
+                read_json(self)
+                response(self, 200, {"job": claim_next_job()})
                 return
 
             match = JOB_ID.fullmatch(parsed.path)
