@@ -4,7 +4,7 @@
 
 ## Architecture
 
-See [the architecture and failure-flow notes](docs/architecture.md) for the service boundary, persistence model, worker lease lifecycle, and operational trade-offs.
+See [the architecture and failure-flow notes](docs/architecture.md) for the service boundary, persistence model, worker lease lifecycle, and operational trade-offs. The [claim-next design decision](docs/decisions/claim-next.md) explains the new atomic worker pull endpoint.
 
 **A compact, persistent job-queue API with explicit state transitions.** It uses only Python's standard library: `ThreadingHTTPServer` for HTTP and SQLite for durable local state. The project demonstrates API boundaries, idempotent submission, safe SQL parameters, atomic worker claims, retry limits, and predictable failure responses in a small runnable service.
 
@@ -38,7 +38,7 @@ The first request returns `201 Created`; repeating the same key and body returns
 Workers can atomically claim the oldest ready job with one request. It returns `{"job": null}` when the queue has no ready work:
 
 ```bash
-curl -i -X POST http://localhost:8000/jobs/claim \\
+curl -i -X POST http://localhost:8000/jobs/claim \
   -H 'Content-Type: application/json' -d '{}'
 ```
 
@@ -71,7 +71,7 @@ A claim gives the worker a lease (`lease_expires_at`, default 300 seconds, set w
 ```bash
 python -m pip install -e ".[dev]"
 ruff check .
-pytest --cov=queuekit     # 59 tests: state machine, HTTP API, leases, migration, concurrency
+pytest --cov=queuekit     # 65 tests: state machine, HTTP API, leases, migration, concurrency, claim-next
 ```
 
 Tests use an isolated SQLite file per test, a fake clock for backoff and lease timing, and a real server bound to a free port. CI runs them on Python 3.11–3.13, then builds the Docker image and smoke-tests it.
