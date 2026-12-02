@@ -14,7 +14,7 @@ Add `POST /jobs/claim`. In one SQLite `BEGIN IMMEDIATE` transaction, QueueKit re
 
 - Workers can reserve work with one request and do not need to coordinate through list results.
 - SQLite write serialization ensures concurrent workers cannot receive the same job.
-- Selection is ordered by availability time, creation time, and job ID for stable tie-breaking.
+- Selection is ordered by availability time and creation time, then by SQLite insertion order for same-second FIFO tie-breaking.
 - This is still a single-host queue. It does not provide worker identity, per-kind fairness, or distributed coordination.
 
 ## Verification
