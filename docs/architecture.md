@@ -23,9 +23,9 @@ sequenceDiagram
     API->>SQLite: Validate and insert in transaction
     SQLite-->>API: New job or existing matching job
     API-->>Client: 201 created or 200 replay
-    Worker->>API: Claim queued job
-    API->>SQLite: Atomic queued-to-running lease
-    SQLite-->>Worker: Job and lease expiry
+    Worker->>API: POST /jobs/claim
+    API->>SQLite: Select oldest ready job and assign lease in one transaction
+    SQLite-->>Worker: Job and lease expiry (or null when idle)
     Worker->>API: Complete or report failure
     API->>SQLite: Persist result or bounded retry
     Note over API,SQLite: Expired leases are recovered on a later claim
@@ -38,9 +38,17 @@ The diagram shows the normal request path; an idempotency-key reuse with a diffe
 1. A client submits a job with an Idempotency-Key.
 2. The API validates the JSON body and key, then stores the job and key in SQLite.
 3. Repeating the same key and body returns the original job. Reusing a key with a different body returns a conflict.
-4. A worker claims a queued job. The store serializes claim updates in a short immediate transaction so concurrent workers cannot both claim it.
+4. A worker can claim a known ID or call `POST /jobs/claim`. The claim-next path selects the oldest ready job and assigns its lease in the same immediate transaction, so listing and claiming are not separate race-prone steps.
 5. The worker reports completion or failure. Retryable failures are queued with bounded exponential delay until the configured attempt limit.
 6. A later claim request recovers an expired lease, re-queuing the job when attempts remain and failing it when they do not.
+
+## Design note: claim-next
+
+The worker pull endpoint is intentionally a single SQLite operation from the caller's perspective. `BEGIN IMMEDIATE` serializes writers while QueueKit recovers expired leases, selects the oldest due job, increments its attempt, and sets its lease. If no job is due, it returns an empty result without changing a job. The API returns HTTP 200 with `{"job": null}` for an idle queue.
+
+This favors a small, correct single-host worker API over client-side polling followed by a separate claim-by-ID call. It does not add fairness across job kinds, worker identities, or multi-host coordination; SQLite and the current service boundary remain single-host.
+
+The store and HTTP tests cover due-time ordering, retry backoff, expired-lease recovery, empty queues, and concurrent claimants.
 
 ## Persistence and consistency
 
