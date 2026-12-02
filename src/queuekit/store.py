@@ -199,6 +199,34 @@ def recover_expired_leases(connection: sqlite3.Connection, now: str) -> int:
     return requeued + exhausted
 
 
+def claim_next_job() -> dict[str, Any] | None:
+    """Atomically claim the oldest available queued job, or return None when idle."""
+    moment = now_utc()
+    now = stamp(moment)
+    lease_until = stamp(moment + timedelta(seconds=lease_seconds()))
+    with transaction() as connection:
+        recover_expired_leases(connection, now)
+        candidate = connection.execute(
+            """SELECT id FROM jobs
+               WHERE status = 'queued' AND available_at <= ?
+               ORDER BY available_at ASC, created_at ASC, id ASC
+               LIMIT 1""",
+            (now,),
+        ).fetchone()
+        if candidate is None:
+            return None
+        job_id = candidate["id"]
+        cursor = connection.execute(
+            """UPDATE jobs SET status = 'running', attempts = attempts + 1,
+                   lease_expires_at = ?, updated_at = ?
+               WHERE id = ? AND status = 'queued' AND available_at <= ?""",
+            (lease_until, now, job_id, now),
+        )
+        if cursor.rowcount != 1:
+            raise Conflict("Job is no longer ready to claim")
+        return to_job(_fetch(connection, job_id))
+
+
 def claim_job(job_id: str) -> dict[str, Any]:
     moment = now_utc()
     now = stamp(moment)
