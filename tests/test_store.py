@@ -210,3 +210,63 @@ def test_database_ready_reports_failure(monkeypatch, tmp_path) -> None:
     assert store.database_ready() is True
     monkeypatch.setenv("QUEUEKIT_DB_PATH", str(tmp_path / "empty.sqlite3"))
     assert store.database_ready() is False  # no jobs table yet
+
+
+def test_claim_next_returns_oldest_available_job(clock) -> None:
+    first = make_job("first")
+    clock.advance(1)
+    second = make_job("second")
+
+    claimed_first = store.claim_next_job()
+    claimed_second = store.claim_next_job()
+
+    assert claimed_first["id"] == first["id"]
+    assert claimed_first["status"] == "running"
+    assert claimed_first["attempts"] == 1
+    assert claimed_second["id"] == second["id"]
+    assert store.claim_next_job() is None
+
+
+def test_claim_next_skips_a_retry_until_its_backoff_expires(clock) -> None:
+    retry = make_job("retry")
+    store.claim_job(retry["id"])
+    store.fail_job(retry["id"], "temporary", retryable=True)
+    ready = make_job("ready")
+
+    assert store.claim_next_job()["id"] == ready["id"]
+    clock.advance(1)
+    assert store.claim_next_job()["id"] == retry["id"]
+
+
+def test_claim_next_recovers_expired_leases(clock) -> None:
+    job = make_job(max_attempts=3)
+    store.claim_job(job["id"])
+    clock.advance(61)
+
+    recovered = store.claim_next_job()
+
+    assert recovered["id"] == job["id"]
+    assert recovered["status"] == "running"
+    assert recovered["attempts"] == 2
+    assert "lease expired" in recovered["last_error"]
+
+
+def test_only_one_concurrent_claim_next_wins() -> None:
+    make_job()
+    barrier = threading.Barrier(8)
+    outcomes: list[str | None] = []
+
+    def worker() -> None:
+        barrier.wait()
+        job = store.claim_next_job()
+        outcomes.append(job["id"] if job else None)
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    claimed = [job_id for job_id in outcomes if job_id is not None]
+    assert len(claimed) == 1
+    assert store.get_job(claimed[0])["attempts"] == 1
