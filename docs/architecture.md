@@ -6,7 +6,7 @@ QueueKit is a small single-process HTTP API backed by a local SQLite database. I
 
     API client -> ThreadingHTTPServer -> request validation -> SQLite store
                                                         -> job state transitions
-    worker     -> GET queued jobs -> claim lease -> complete or fail
+    worker     -> POST /jobs/claim -> lease -> complete or fail
 
 QueueKit does not launch worker processes or execute payloads. A worker is an external client that polls the API and performs the work appropriate to its own environment.
 
